@@ -1,0 +1,175 @@
+/**
+ * 全局样式文件
+ * 包含 Tailwind CSS 导入和自定义全局样式
+ */
+
+/* Tailwind CSS 基础样式 */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 全局样式重置和自定义 */
+@layer base {
+  /* 设置全局字体和背景 */
+  body {
+    @apply bg-bg-primary text-text-primary;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+      'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* 代码字体 */
+  code {
+    font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
+      monospace;
+  }
+
+  /* 移除默认边距 */
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  /* 滚动条样式 */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    @apply bg-bg-secondary;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply bg-border-primary rounded;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-text-tertiary;
+  }
+}
+
+/* 自定义组件样式 */
+@layer components {
+  /* 容器样式 */
+  .container-custom {
+    @apply w-full max-w-mobile mx-auto px-3;
+  }
+
+  /* 按钮基础样式 */
+  .btn-base {
+    @apply px-4 py-2 rounded-lg font-medium transition-all duration-200;
+  }
+
+  /* 主要按钮（金色） */
+  .btn-primary {
+    @apply btn-base bg-accent-gold text-black hover:bg-yellow-500 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  /* 次要按钮 */
+  .btn-secondary {
+    @apply btn-base bg-bg-tertiary text-text-primary hover:bg-opacity-80 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  /* 蓝色按钮 */
+  .btn-blue {
+    @apply btn-base bg-accent-blue text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  /* 卡片样式 */
+  .card {
+    @apply bg-bg-secondary rounded-2xl p-3 shadow-card border border-border-primary transition-all hover:border-accent-blue;
+  }
+
+  /* 输入框容器样式 */
+  .input-container {
+    @apply bg-bg-tertiary rounded-xl p-4 border border-border-primary focus-within:border-accent-blue transition-colors;
+  }
+
+  /* 输入框样式 */
+  .input-base {
+    @apply bg-transparent text-text-primary w-full outline-none placeholder-text-tertiary;
+  }
+
+  /* 标签页样式 */
+  .tab-button {
+    @apply px-4 py-2 font-medium text-text-secondary transition-colors;
+  }
+
+  .tab-button-active {
+    @apply text-text-primary border-b-2 border-accent-gold;
+  }
+}
+
+/* 动画效果 */
+@layer utilities {
+  /* 淡入动画 */
+  .fade-in {
+    animation: fadeIn 0.3s ease-in;
+  }
+
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  /* 向上滑入动画 */
+  .slide-up {
+    animation: slideUp 0.3s ease-out;
+  }
+
+  @keyframes slideUp {
+    from {
+      transform: translateY(20px);
+      opacity: 0;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+
+  /* 脉冲动画（加载状态） */
+  .pulse-slow {
+    animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+
+  /* 旋转动画（加载图标） */
+  .spin {
+    animation: spin 1s linear infinite;
+  }
+
+  @keyframes spin {
+    from {
+      transform: rotate(0deg);
+    }
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+
+/* 响应式布局优化 */
+@media (min-width: 768px) {
+  .container-custom {
+    @apply max-w-2xl px-6;
+  }
+}
+
+@media (min-width: 1024px) {
+  .container-custom {
+    @apply max-w-4xl;
+  }
+
+  /* 流动池卡片改为网格布局 */
+  .pool-grid {
+    @apply grid grid-cols-2 gap-4;
+  }
+}

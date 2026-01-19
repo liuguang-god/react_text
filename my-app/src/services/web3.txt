@@ -1,0 +1,281 @@
+/**
+ * Web3 基础服务
+ * 提供与区块链交互的基础功能
+ */
+
+import { ethers, BrowserProvider, JsonRpcProvider } from 'ethers';
+import { BSC_TESTNET } from '../utils/constants';
+
+/**
+ * 检查是否安装了 MetaMask
+ * @returns 是否安装MetaMask
+ */
+export function isMetaMaskInstalled(): boolean {
+  const installed = typeof window !== 'undefined' && typeof window.ethereum !== 'undefined';
+  console.log('🔍 [Ethers.js] 检查 MetaMask 安装状态:', installed);
+  return installed;
+}
+
+/**
+ * 获取 Provider
+ * @returns ethers Provider 实例
+ */
+export function getProvider(): BrowserProvider | null {
+  if (!isMetaMaskInstalled()) {
+    console.warn('⚠️ [Ethers.js] MetaMask 未安装，无法创建 BrowserProvider');
+    return null;
+  }
+  console.log('🔌 [Ethers.js] 创建 BrowserProvider (连接 MetaMask)');
+  const provider = new ethers.BrowserProvider(window.ethereum);
+  console.log('✅ [Ethers.js] BrowserProvider 创建成功:', provider);
+  return provider;
+}
+
+/**
+ * 获取只读 Provider（不依赖 MetaMask 当前网络）
+ * 用于查询合约数据，使页面在“未切换到 BSC 测试网”时也可正常展示列表数据。
+ */
+export function getReadProvider(): JsonRpcProvider {
+  console.log('📡 [Ethers.js] 创建 JsonRpcProvider (只读模式)');
+  console.log('   RPC URL:', BSC_TESTNET.rpcUrls[0]);
+  console.log('   Chain ID:', BSC_TESTNET.chainId);
+  const provider = new ethers.JsonRpcProvider(BSC_TESTNET.rpcUrls[0], BSC_TESTNET.chainId);
+  console.log('✅ [Ethers.js] JsonRpcProvider 创建成功:', provider);
+  return provider;
+}
+
+/**
+ * 请求连接钱包
+ * @returns 账户地址数组
+ */
+export async function requestAccounts(): Promise<string[]> {
+  console.log('🔐 [Ethers.js] 开始请求连接钱包...');
+  if (!isMetaMaskInstalled()) {
+    console.error('❌ [Ethers.js] MetaMask 未安装');
+    throw new Error('请安装 MetaMask 钱包');
+  }
+
+  try {
+    console.log('📤 [Ethers.js] 发送 eth_requestAccounts 请求到 MetaMask');
+    const accounts = await window.ethereum.request({
+      method: 'eth_requestAccounts'
+    });
+    console.log('✅ [Ethers.js] 钱包连接成功，账户列表:', accounts);
+    return accounts;
+  } catch (error: any) {
+    console.error('❌ [Ethers.js] 连接钱包失败:', error);
+    if (error.code === 4001) {
+      console.warn('⚠️ [Ethers.js] 用户拒绝了连接请求');
+      throw new Error('用户拒绝连接钱包');
+    }
+    throw new Error('连接钱包失败');
+  }
+}
+
+/**
+ * 获取当前连接的账户
+ * @returns 账户地址数组
+ */
+export async function getAccounts(): Promise<string[]> {
+  console.log('🔍 [Ethers.js] 查询当前已连接的账户...');
+  if (!isMetaMaskInstalled()) {
+    console.warn('⚠️ [Ethers.js] MetaMask 未安装，返回空数组');
+    return [];
+  }
+
+  try {
+    console.log('📤 [Ethers.js] 发送 eth_accounts 请求');
+    const accounts = await window.ethereum.request({
+      method: 'eth_accounts'
+    });
+    console.log('✅ [Ethers.js] 当前账户:', accounts.length > 0 ? accounts : '未连接');
+    return accounts;
+  } catch (error) {
+    console.error('❌ [Ethers.js] 获取账户失败:', error);
+    return [];
+  }
+}
+
+/**
+ * 获取当前链ID
+ * @returns 链ID
+ */
+export async function getChainId(): Promise<number> {
+  console.log('🔍 [Ethers.js] 查询当前链 ID...');
+  if (!isMetaMaskInstalled()) {
+    console.warn('⚠️ [Ethers.js] MetaMask 未安装，返回 0');
+    return 0;
+  }
+
+  try {
+    console.log('📤 [Ethers.js] 发送 eth_chainId 请求');
+    const chainId = await window.ethereum.request({
+      method: 'eth_chainId'
+    });
+    const numericChainId = parseInt(chainId, 16);
+    console.log('✅ [Ethers.js] 当前链 ID (十六进制):', chainId, '=> (十进制):', numericChainId);
+    return numericChainId;
+  } catch (error) {
+    console.error('❌ [Ethers.js] 获取链ID失败:', error);
+    return 0;
+  }
+}
+
+/**
+ * 切换到指定网络
+ * @param chainId 目标链ID
+ * @param chainConfig 链配置信息
+ */
+export async function switchNetwork(
+  chainId: number,
+  chainConfig?: typeof BSC_TESTNET
+): Promise<void> {
+  console.log('🔄 [Ethers.js] 开始切换网络...');
+  console.log('   目标链 ID (十进制):', chainId);
+  
+  if (!isMetaMaskInstalled()) {
+    console.error('❌ [Ethers.js] MetaMask 未安装');
+    throw new Error('请安装 MetaMask 钱包');
+  }
+
+  const hexChainId = '0x' + chainId.toString(16);
+  console.log('   目标链 ID (十六进制):', hexChainId);
+
+  try {
+    // 尝试切换到目标网络
+    console.log('📤 [Ethers.js] 发送 wallet_switchEthereumChain 请求');
+    await window.ethereum.request({
+      method: 'wallet_switchEthereumChain',
+      params: [{ chainId: hexChainId }]
+    });
+    console.log('✅ [Ethers.js] 网络切换成功');
+  } catch (switchError: any) {
+    console.warn('⚠️ [Ethers.js] 切换网络失败，错误码:', switchError.code);
+    // 如果网络不存在（错误码 4902），则添加网络
+    if (switchError.code === 4902 && chainConfig) {
+      console.log('📤 [Ethers.js] 网络不存在，尝试添加网络...');
+      console.log('   网络配置:', {
+        chainId: hexChainId,
+        chainName: chainConfig.chainName,
+        nativeCurrency: chainConfig.nativeCurrency,
+        rpcUrls: chainConfig.rpcUrls
+      });
+      try {
+        await window.ethereum.request({
+          method: 'wallet_addEthereumChain',
+          params: [{
+            chainId: hexChainId,
+            chainName: chainConfig.chainName,
+            nativeCurrency: chainConfig.nativeCurrency,
+            rpcUrls: chainConfig.rpcUrls,
+            blockExplorerUrls: chainConfig.blockExplorerUrls
+          }]
+        });
+        console.log('✅ [Ethers.js] 网络添加并切换成功');
+      } catch (addError) {
+        console.error('❌ [Ethers.js] 添加网络失败:', addError);
+        throw new Error('添加网络失败');
+      }
+    } else {
+      console.error('❌ [Ethers.js] 切换网络失败:', switchError);
+      throw new Error('切换网络失败');
+    }
+  }
+}
+
+/**
+ * 切换到 BSC 测试网
+ */
+export async function switchToBSCTestnet(): Promise<void> {
+  await switchNetwork(BSC_TESTNET.chainId, BSC_TESTNET);
+}
+
+/**
+ * 获取账户余额
+ * @param address 账户地址
+ * @returns 余额（BNB）
+ */
+export async function getBalance(address: string): Promise<bigint> {
+  console.log('💰 [Ethers.js] 查询账户余额...');
+  console.log('   账户地址:', address);
+  
+  const provider = getProvider();
+  if (!provider) {
+    console.error('❌ [Ethers.js] 无法获取 Provider');
+    throw new Error('无法获取 Provider');
+  }
+
+  try {
+    console.log('📤 [Ethers.js] 调用 provider.getBalance()');
+    const balance = await provider.getBalance(address);
+    const balanceInEther = ethers.formatEther(balance);
+    console.log('✅ [Ethers.js] 余额查询成功');
+    console.log('   余额 (Wei):', balance.toString());
+    console.log('   余额 (BNB):', balanceInEther);
+    return balance;
+  } catch (error) {
+    console.error('❌ [Ethers.js] 获取余额失败:', error);
+    return 0n;
+  }
+}
+
+/**
+ * 监听账户变化
+ * @param callback 账户变化时的回调函数
+ * @returns 取消监听的函数
+ */
+export function onAccountsChanged(callback: (accounts: string[]) => void): () => void {
+  console.log('👂 [Ethers.js] 注册账户变化监听器');
+  if (!isMetaMaskInstalled()) {
+    console.warn('⚠️ [Ethers.js] MetaMask 未安装，无法监听账户变化');
+    return () => {};
+  }
+
+  const handler = (accounts: string[]) => {
+    console.log('🔔 [Ethers.js] 账户变化事件触发:', accounts);
+    callback(accounts);
+  };
+  window.ethereum.on('accountsChanged', handler);
+  console.log('✅ [Ethers.js] 账户变化监听器已注册');
+
+  return () => {
+    console.log('🔇 [Ethers.js] 移除账户变化监听器');
+    window.ethereum.removeListener('accountsChanged', handler);
+  };
+}
+
+/**
+ * 监听链变化
+ * @param callback 链变化时的回调函数
+ * @returns 取消监听的函数
+ */
+export function onChainChanged(callback: (chainId: string) => void): () => void {
+  console.log('👂 [Ethers.js] 注册链变化监听器');
+  if (!isMetaMaskInstalled()) {
+    console.warn('⚠️ [Ethers.js] MetaMask 未安装，无法监听链变化');
+    return () => {};
+  }
+
+  const handler = (chainId: string) => {
+    const numericChainId = parseInt(chainId, 16);
+    console.log('🔔 [Ethers.js] 链变化事件触发');
+    console.log('   链 ID (十六进制):', chainId);
+    console.log('   链 ID (十进制):', numericChainId);
+    callback(chainId);
+  };
+  window.ethereum.on('chainChanged', handler);
+  console.log('✅ [Ethers.js] 链变化监听器已注册');
+
+  return () => {
+    console.log('🔇 [Ethers.js] 移除链变化监听器');
+    window.ethereum.removeListener('chainChanged', handler);
+  };
+}
+
+// 扩展 Window 接口以包含 ethereum
+declare global {
+  interface Window {
+    ethereum?: any;
+  }
+}
+
