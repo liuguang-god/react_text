@@ -15,13 +15,15 @@ import { getPairInfo } from '../services/pairService';
 import { getContractWithSigner, sendContractTransaction } from '../services/contractService';
 import { getContracts, getContractAddresses } from '../utils/contracts';
 import { calculateMinAmount } from '../utils/calculations';
-import { getDeadline, getSlippage } from '../services/storageService';
+import { addTrackedPair, getDeadline, getSlippage } from '../services/storageService';
+import { useNetwork } from '../hooks/useNetwork';
 import { formatTokenAmount } from '../utils/formatters';
 
 export function RemoveLiquidityPage() {
   const { address } = useParams<{ address: string }>();
   const navigate = useNavigate();
   const { account, isConnected, isCorrectNetwork, connect, switchNetwork } = useWeb3();
+  const { networkId } = useNetwork();
   const { checkAllowance, approve, approving } = useApproval();
   const { showToast } = useToast();
 
@@ -56,12 +58,14 @@ export function RemoveLiquidityPage() {
       try {
         const info = await getPairInfo(address, account || undefined);
         setPair(info);
+        // 访问/管理过的池子也写入缓存，便于下次 Positions 快速展示
+        addTrackedPair(address, networkId);
       } finally {
         setLoading(false);
       }
     };
     run();
-  }, [address, account]);
+  }, [address, account, networkId]);
 
   const refreshApproval = async () => {
     if (!account || !address) return;

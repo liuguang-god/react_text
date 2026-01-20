@@ -3,7 +3,7 @@
  * 完整的添加流动性流程
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Token } from '../utils/predefinedTokens';
 import { TokenSelector } from '../components/liquidity/TokenSelector';
@@ -19,7 +19,7 @@ import { getContracts, getContractAddresses } from '../utils/contracts';
 import { parseTokenAmount, formatAddress, isValidAddress } from '../utils/formatters';
 import { calculateMinAmount } from '../utils/calculations';
 import { isValidTokenAmount, sanitizeTokenAmount } from '../utils/validators';
-import { addImportedToken, getDeadline, getSlippage, getImportedTokens } from '../services/storageService';
+import { addImportedToken, addTrackedPair, getDeadline, getSlippage, getImportedTokens } from '../services/storageService';
 import { FiSettings, FiPlus, FiChevronDown, FiGrid, FiChevronLeft, FiCheck, FiSearch, FiMoreHorizontal } from 'react-icons/fi';
 import { getAllTokens } from '../services/tokenService';
 import { getPriceRatio } from '../services/uniswapV2Service';
@@ -65,6 +65,22 @@ export function AddLiquidityPage() {
   // 获取真实已创建/导入的代币列表
   const [createdTokens, setCreatedTokens] = useState<Token[]>(getImportedTokens());
   const [allTokens, setAllTokens] = useState<Token[]>(getAllTokens());
+
+  /**
+   * 关键修复：搜索弹窗列表出现 “Encountered two children with the same key”
+   * 根因：`allTokens` 里可能存在重复 address（例如预置代币 + 导入代币合并后重复）
+   * 处理：按 `networkId + address(小写)` 去重，保证 React key 唯一
+   */
+  const uniqueAllTokens = useMemo(() => {
+    const seen = new Set<string>();
+    return allTokens.filter((t) => {
+      const addr = normalizeAddress(t.address).toLowerCase();
+      const key = `${networkId}:${addr}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [allTokens, networkId]);
 
   useEffect(() => {
     setCreatedTokens(getImportedTokens());
@@ -216,6 +232,17 @@ export function AddLiquidityPage() {
         tokenA.address, tokenB.address, amountABigInt, amountBBigInt, amountAMin, amountBMin, account, deadline
       ]);
       showToast({ type: 'success', message: '流动性添加成功！', txHash: receipt?.hash });
+      /**
+       * 关键：把本次参与的 Pair 地址写入本地缓存
+       * - Positions 页会优先扫描这些“已知池子”，秒级展示仓位
+       * - 避免全网扫 allPairs 太慢/且当池子很旧时容易漏
+       */
+      try {
+        const pairAddress = await getPairAddress(tokenA.address, tokenB.address);
+        if (pairAddress) addTrackedPair(pairAddress, networkId);
+      } catch {
+        // ignore：缓存写入失败不影响交易成功流程
+      }
       // 关键：交易成功后立即刷新“我的仓位/资金池”，避免跳转到 Positions 还是旧数据
       refreshMyPools().catch(() => {
         // ignore：刷新失败用户仍可手动点击“刷新”
@@ -340,8 +367,8 @@ export function AddLiquidityPage() {
               <h4 className="text-white font-bold text-base">你创建的代币</h4>
               <div className="space-y-3">
                 {createdTokens.length > 0 ? (
-                  createdTokens.map((token, index) => (
-                    <div key={index} className="bg-bg-tertiary rounded-2xl p-4 border border-border-primary">
+                  createdTokens.map((token) => (
+                    <div key={`${networkId}:${normalizeAddress(token.address).toLowerCase()}`} className="bg-bg-tertiary rounded-2xl p-4 border border-border-primary">
                       <div className="flex items-start justify-between gap-3 mb-3">
                         <div className="flex items-start gap-3 flex-1 min-w-0">
                           <div className="w-10 h-10 rounded-full bg-accent-green flex items-center justify-center text-black font-bold shrink-0">
@@ -590,15 +617,15 @@ export function AddLiquidityPage() {
           <div className="text-text-tertiary text-[10px] font-bold mb-4 italic">按 24 小时代币交易量排序</div>
 
           <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-            {(searchTab === 'all' || searchTab === 'tokens') && allTokens.length > 0 ? (
-              allTokens.map(token => (
+            {(searchTab === 'all' || searchTab === 'tokens') && uniqueAllTokens.length > 0 ? (
+              uniqueAllTokens.map(token => (
                 <div 
-                  key={token.address} 
+                  key={`${networkId}:${normalizeAddress(token.address).toLowerCase()}`} 
                   className="w-full flex items-center justify-between p-3 bg-bg-tertiary bg-opacity-40 rounded-2xl border border-border-primary cursor-pointer hover:bg-opacity-60 transition-all"
                   onClick={() => {
                     // 默认将搜索到的代币设为 tokenA，如果 tokenA 已有且不是当前代币，则设为 tokenB
                     if (!tokenA) setTokenA(token);
-                    else if (token.address !== tokenA.address) setTokenB(token);
+                    else if (normalizeAddress(token.address).toLowerCase() !== normalizeAddress(tokenA.address).toLowerCase()) setTokenB(token);
                     setIsSearchOpen(false);
                   }}
                 >

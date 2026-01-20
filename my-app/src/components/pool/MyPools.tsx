@@ -15,7 +15,7 @@ import { calculateTVL } from '../../services/pairService';
 
 export function MyPools() {
   const navigate = useNavigate();
-  const { myPools, refreshMyPools, loadingMyPools, myPoolsInitialized } = usePool();
+  const { myPools, refreshMyPools, loadingMyPools, syncingMyPools, myPoolsInitialized } = usePool();
   const { isConnected, account } = useWeb3();
 
   if (!isConnected) {
@@ -30,7 +30,7 @@ export function MyPools() {
   if (loadingMyPools || !myPoolsInitialized) {
     return (
       <div className="flex justify-center py-12">
-        <Loading size="lg" text="加载我的资金池中..." />
+        <Loading size="lg" text="正在从链上加载我的资金池（可能需要较长时间）..." />
       </div>
     );
   }
@@ -48,6 +48,16 @@ export function MyPools() {
 
   return (
     <div className="space-y-4">
+      {/* 顶部提示：后台补全中 */}
+      {syncingMyPools ? (
+        <div className="rounded-xl border border-border-primary bg-bg-tertiary px-4 py-3 text-xs">
+          <div className="text-white font-bold">正在补全仓位数据…</div>
+          <div className="text-text-secondary mt-1">
+            链上查询可能较慢（公共 RPC 抖动/限流属正常现象），请稍等或稍后再刷新。
+          </div>
+        </div>
+      ) : null}
+
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-bold">您的流动性头寸 ({myPools.length})</h2>
         <Button variant="secondary" size="sm" onClick={refreshMyPools}>
@@ -60,7 +70,14 @@ export function MyPools() {
         const userValue = tvl * (pool.userShare || 0) / 100;
 
         return (
-          <Card key={pool.address}>
+          <Card
+            key={pool.address}
+            className="cursor-pointer hover:border-border-primary"
+            onClick={() => {
+              // 详情页路由：/pool/:address
+              navigate(`/pool/${pool.address}`);
+            }}
+          >
             <div className="flex items-center justify-between mb-4">
               {/* 代币对 */}
               <div className="flex items-center">
@@ -79,6 +96,18 @@ export function MyPools() {
                   <span className="text-text-tertiary text-sm">V2</span>
                 </div>
               </div>
+
+              {/* 右侧：查看详情（按钮更显式；同时避免点按钮触发 Card 点击两次） */}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigate(`/pool/${pool.address}`);
+                }}
+              >
+                查看
+              </Button>
             </div>
 
             {/* 数据展示 */}
@@ -103,10 +132,28 @@ export function MyPools() {
 
             {/* 操作按钮 */}
             <div className="grid grid-cols-2 gap-2">
-              <Button variant="secondary" size="sm" fullWidth onClick={() => navigate('/add-liquidity')}>
+              <Button
+                variant="secondary"
+                size="sm"
+                fullWidth
+                onClick={(e) => {
+                  // 阻止冒泡：避免点击按钮同时触发“进入详情页”
+                  e.stopPropagation();
+                  navigate('/add-liquidity');
+                }}
+              >
                 添加
               </Button>
-              <Button variant="secondary" size="sm" fullWidth onClick={() => navigate(`/remove-liquidity/${pool.address}`)}>
+              <Button
+                variant="secondary"
+                size="sm"
+                fullWidth
+                onClick={(e) => {
+                  // 阻止冒泡：避免点击按钮同时触发“进入详情页”
+                  e.stopPropagation();
+                  navigate(`/remove-liquidity/${pool.address}`);
+                }}
+              >
                 移除
               </Button>
             </div>

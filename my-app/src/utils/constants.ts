@@ -54,7 +54,9 @@ export const CACHE_DURATION = {
 export const STORAGE_KEYS = {
   IMPORTED_TOKENS: 'imported_tokens',
   SLIPPAGE: 'slippage_tolerance',
-  DEADLINE: 'transaction_deadline'
+  DEADLINE: 'transaction_deadline',
+  // 用户参与过的 V2 Pair 地址列表（用于 Positions 快速加载，避免全网扫 allPairs 太慢且易漏）
+  TRACKED_PAIRS: 'tracked_pairs'
 };
 
 /**

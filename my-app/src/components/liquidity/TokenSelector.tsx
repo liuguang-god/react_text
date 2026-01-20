@@ -33,7 +33,22 @@ export function TokenSelector({ selectedToken, otherToken, onSelect }: TokenSele
   const allTokens = useMemo(() => {
     const imported = getImportedTokens(networkId);
     const predefined = NETWORKS[networkId].predefinedTokens;
-    return [...predefined, ...imported];
+    /**
+     * 关键修复：
+     * 预置代币 + 导入代币简单拼接时，可能出现“同地址重复”（例如用户导入了一个已预置的代币）。
+     * React 列表渲染 key 使用 token.address，会触发：
+     * "Encountered two children with the same key"
+     * 这里按 address 去重，优先保留预置代币（信息更稳定/更可信）。
+     */
+    const map = new Map<string, Token>();
+    for (const t of predefined) {
+      map.set(t.address.toLowerCase(), t);
+    }
+    for (const t of imported) {
+      const key = t.address.toLowerCase();
+      if (!map.has(key)) map.set(key, t);
+    }
+    return Array.from(map.values());
   }, [networkId]);
 
   const filteredTokens = useMemo(() => {

@@ -16,7 +16,7 @@ import { calculateTVL } from '../services/pairService';
 export function PositionsPage() {
   const navigate = useNavigate();
   const { isConnected, isCorrectNetwork, connect, switchNetwork, account } = useWeb3();
-  const { myPools, loadingMyPools, myPoolsInitialized, refreshMyPools } = usePool();
+  const { myPools, loadingMyPools, syncingMyPools, myPoolsInitialized, refreshMyPools } = usePool();
   const autoRefreshedRef = useRef(false);
 
   // 进入 Positions 页面时自动刷新一次，避免“添加流动性后跳转过来仍是旧数据”
@@ -99,13 +99,24 @@ export function PositionsPage() {
         </div>
       </div>
 
+      {/* 顶部横幅：告诉用户“为什么会慢/是否仍在补全”，避免误以为没数据 */}
+      {syncingMyPools ? (
+        <div className="rounded-xl border border-border-primary bg-bg-tertiary px-4 py-3 text-xs">
+          <div className="text-white font-bold">正在扫描并补全您的仓位…</div>
+          <div className="text-text-secondary mt-1 leading-relaxed">
+            链上仓位需要读取多个合约（公共 RPC 可能限流/抖动），因此<strong>可能需要 10–60 秒</strong>。
+            如果你刚刚添加/移除了流动性，建议稍等片刻或点击右上角“刷新”。
+          </div>
+        </div>
+      ) : null}
+
       {/*
         注意：这里展示的是“我的仓位”(LP) 数据，需要读链上 balanceOf
         所以用 loadingMyPools 控制 Loading，避免先显示“暂无”，几秒后又出现数据
       */}
       {loadingMyPools || !myPoolsInitialized ? (
         <div className="flex justify-center py-16">
-          <Loading size="lg" text="加载持仓中..." />
+          <Loading size="lg" text="正在从链上加载仓位（可能需要较长时间）..." />
         </div>
       ) : myPools.length === 0 ? (
         <Card className="text-center py-10">

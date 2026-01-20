@@ -3,8 +3,7 @@
  * 提供流动池数据查询和管理功能
  */
 
-import { Contract } from 'ethers';
-import { getContract, callContractMethod, multicall } from './contractService';
+import { getContract, callContractMethod } from './contractService';
 import { getContracts, getContractAddresses } from '../utils/contracts';
 import { getTokenInfo } from './tokenService';
 import { Token } from '../utils/predefinedTokens';
@@ -31,6 +30,75 @@ export interface PairInfo {
   totalSupply: bigint;
   userBalance?: bigint;
   userShare?: number;
+}
+
+/**
+ * 从一组“已知 Pair 地址”中找出用户确实持有 LP 的池子
+ * - 不依赖扫 allPairsLength/allPairs
+ * - 适合用于 Positions 快速加载（结合本地 trackedPairs 缓存）
+ */
+export async function getUserPoolsFromPairs(userAddress: string, pairAddresses: string[]): Promise<PairInfo[]> {
+  const normalizedUser = normalizeAddress(userAddress);
+  const CONTRACTS = getContracts();
+
+  // 去重 + 规范化地址，避免重复查询
+  const uniq: string[] = [];
+  const seen = new Set<string>();
+  for (const addr of pairAddresses || []) {
+    try {
+      const n = normalizeAddress(addr);
+      const key = n.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      uniq.push(n);
+    } catch {
+      // ignore invalid address
+    }
+  }
+  if (uniq.length === 0) return [];
+
+  const batchSize = 5; // 快速路径适当提高并发，减少等待
+  const hasBalance: string[] = [];
+
+  // 第一阶段：仅查 balanceOf
+  for (let i = 0; i < uniq.length; i += batchSize) {
+    const batch = uniq.slice(i, i + batchSize);
+    const results = await Promise.all(
+      batch.map(async (pairAddress) => {
+        try {
+          const pair = getContract(pairAddress, CONTRACTS.pair.abi);
+          if (!pair) return null;
+          const bal: bigint = await callContractMethod(pair, 'balanceOf', [normalizedUser]);
+          return bal > 0n ? pairAddress : null;
+        } catch (error) {
+          console.error(`快速扫描：查询池子 ${pairAddress} balanceOf 失败:`, error);
+          return null;
+        }
+      })
+    );
+    hasBalance.push(...results.filter((x): x is string => x !== null));
+  }
+
+  if (hasBalance.length === 0) return [];
+
+  // 第二阶段：只对“有 LP 的池子”拉完整信息用于展示
+  const pools: PairInfo[] = [];
+  for (let i = 0; i < hasBalance.length; i += batchSize) {
+    const batch = hasBalance.slice(i, i + batchSize);
+    const infos = await Promise.all(
+      batch.map(async (pairAddress) => {
+        try {
+          return await getPairInfo(pairAddress, normalizedUser);
+        } catch (error) {
+          console.error(`快速扫描：查询池子 ${pairAddress} 详情失败:`, error);
+          return null;
+        }
+      })
+    );
+    pools.push(...infos.filter((p): p is PairInfo => p !== null));
+  }
+
+  return pools;
 }
 
 /**
@@ -114,7 +182,8 @@ export async function getPairInfo(
 
     // 如果提供了用户地址，获取用户份额
     if (userAddress) {
-      const userBalance = await callContractMethod(pair, 'balanceOf', [userAddress]);
+      // 用户地址统一标准化，避免某些 RPC/节点对大小写地址处理不一致导致读数异常
+      const userBalance = await callContractMethod(pair, 'balanceOf', [normalizeAddress(userAddress)]);
       pairInfo.userBalance = userBalance;
       
       // 计算份额百分比
@@ -138,36 +207,92 @@ export async function getPairInfo(
  */
 export async function getUserPools(userAddress: string, limit: number = 100): Promise<PairInfo[]> {
   try {
-    // 获取所有流动池（限制数量）
-    const allPairs = await getAllPairs(limit);
-    
-    // 查询每个流动池的用户余额（批量查询，避免阻塞）
+    /**
+     * 关键修复点：
+     * 之前的实现是通过 getAllPairs(limit) 只取“最新的 N 个池子”来扫用户 LP，
+     * 一旦你的 LP 在更早创建的池子里（比如今天只是给老池子追加流动性），就会被漏掉，
+     * 从而 Positions 页面显示“暂无流动性头寸”。
+     *
+     * 这里改成：从最新往旧按页扫描（最多扫描 limit 个池子），并先用 balanceOf 过滤：
+     * - 对绝大多数池子，用户 balanceOf = 0，无需再查 token0/token1/reserves/totalSupply
+     * - 大幅减少 RPC 压力，同时保证“老池子追加流动性”也能被扫到
+     */
+    const CONTRACTS = getContracts();
+    const CONTRACT_ADDRESSES = getContractAddresses();
+    const factory = getContract(CONTRACT_ADDRESSES.factory, CONTRACTS.factory.abi);
+    if (!factory) return [];
+
+    const length = await callContractMethod(factory, 'allPairsLength');
+    const pairCount = Number(length);
+    if (!Number.isFinite(pairCount) || pairCount <= 0) return [];
+
+    // limit 在这里表示“最多扫描多少个池子”，而不是“返回多少条结果”
+    const maxScan = Math.min(pairCount, Math.max(1, limit));
+
+    const normalizedUser = normalizeAddress(userAddress);
     const userPools: PairInfo[] = [];
-    
-    // 使用 Promise.all 批量查询，但限制并发数
-    // 公共 RPC 很容易触发限流：降低并发，提高成功率
-    const batchSize = 2; // 每次并发查询 2 个
-    for (let i = 0; i < allPairs.length; i += batchSize) {
-      const batch = allPairs.slice(i, i + batchSize);
-      const batchResults = await Promise.all(
-        batch.map(async (pairAddress) => {
-          try {
-            const pairInfo = await getPairInfo(pairAddress, userAddress);
-            // 只保留用户有份额的流动池
-            if (pairInfo && pairInfo.userBalance && pairInfo.userBalance > 0n) {
-              return pairInfo;
-            }
-            return null;
-          } catch (error) {
-            console.error(`查询池子 ${pairAddress} 失败:`, error);
-            return null;
-          }
+
+    // 公共 RPC 很容易触发限流：并发过高会失败；并发过低会非常慢
+    // 这里取一个偏“性能优先”的折中值，若你遇到 RPC 429/超时，可再调小
+    const addrPageSize = 40; // 每页取 40 个 pair 地址
+    const batchSize = 5;     // 每次并发查询 5 个（balanceOf / getPairInfo）
+
+    let scanned = 0;
+    let endIndex = pairCount - 1; // 从最新的 pair 开始向前扫描
+
+    while (endIndex >= 0 && scanned < maxScan) {
+      const take = Math.min(addrPageSize, maxScan - scanned, endIndex + 1);
+      const startIndex = endIndex - take + 1;
+
+      // 先取一页 pair 地址
+      const indices = Array.from({ length: take }, (_, k) => startIndex + k);
+      const pairAddresses = await Promise.all(
+        indices.map(async (i) => {
+          const addr = await callContractMethod(factory, 'allPairs', [i]);
+          return normalizeAddress(addr);
         })
       );
-      
-      userPools.push(...batchResults.filter((p): p is PairInfo => p !== null));
+
+      // 第一阶段：只查 balanceOf，过滤出用户确实有 LP 的 pair
+      const pairsWithBalance: string[] = [];
+      for (let i = 0; i < pairAddresses.length; i += batchSize) {
+        const batch = pairAddresses.slice(i, i + batchSize);
+        const results = await Promise.all(
+          batch.map(async (pairAddress) => {
+            try {
+              const pair = getContract(pairAddress, CONTRACTS.pair.abi);
+              if (!pair) return null;
+              const bal: bigint = await callContractMethod(pair, 'balanceOf', [normalizedUser]);
+              return bal > 0n ? pairAddress : null;
+            } catch (error) {
+              console.error(`查询池子 ${pairAddress} balanceOf 失败:`, error);
+              return null;
+            }
+          })
+        );
+        pairsWithBalance.push(...results.filter((x): x is string => x !== null));
+      }
+
+      // 第二阶段：对“有 LP 的池子”再拉完整信息用于展示
+      for (let i = 0; i < pairsWithBalance.length; i += batchSize) {
+        const batch = pairsWithBalance.slice(i, i + batchSize);
+        const infos = await Promise.all(
+          batch.map(async (pairAddress) => {
+            try {
+              return await getPairInfo(pairAddress, normalizedUser);
+            } catch (error) {
+              console.error(`查询池子 ${pairAddress} 详情失败:`, error);
+              return null;
+            }
+          })
+        );
+        userPools.push(...infos.filter((p): p is PairInfo => p !== null));
+      }
+
+      scanned += take;
+      endIndex = startIndex - 1;
     }
-    
+
     return userPools;
   } catch (error) {
     console.error('获取用户流动池失败:', error);

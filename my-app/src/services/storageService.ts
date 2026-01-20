@@ -14,6 +14,11 @@ function tokenStorageKey(networkId: NetworkId): string {
   return `${STORAGE_KEYS.IMPORTED_TOKENS}_${networkId}`;
 }
 
+function trackedPairsStorageKey(networkId: NetworkId): string {
+  // 按网络隔离：避免用户切换网络后把别的链的 pair 地址拿来查询导致全空/报错
+  return `${STORAGE_KEYS.TRACKED_PAIRS}_${networkId}`;
+}
+
 function migrateImportedTokensIfNeeded(networkId: NetworkId): void {
   // 兼容旧数据：以前只有一个 imported_tokens，不分网络
   // 迁移策略：仅在“新 key 为空、旧 key 有数据”时迁移一次
@@ -158,6 +163,61 @@ export function clearAllStorage(): void {
     localStorage.removeItem(STORAGE_KEYS.DEADLINE);
   } catch (error) {
     console.error('清除存储失败:', error);
+  }
+}
+
+/**
+ * 获取“已参与过的流动池(Pair)地址”列表
+ * - 用于 Positions 快速加载：优先查这些 pair 的 balanceOf
+ */
+export function getTrackedPairs(networkId: NetworkId = getActiveNetworkId()): string[] {
+  try {
+    const stored = localStorage.getItem(trackedPairsStorageKey(networkId));
+    if (!stored) return [];
+    const parsed = JSON.parse(stored) as string[];
+    return (Array.isArray(parsed) ? parsed : [])
+      .map(a => normalizeAddress(a))
+      .filter(Boolean);
+  } catch (error) {
+    console.error('读取 trackedPairs 失败:', error);
+    return [];
+  }
+}
+
+/**
+ * 追加一个已知 Pair 地址（自动去重）
+ */
+export function addTrackedPair(pairAddress: string, networkId: NetworkId = getActiveNetworkId()): void {
+  try {
+    const normalized = normalizeAddress(pairAddress);
+    const list = getTrackedPairs(networkId);
+    const exists = list.some(a => a.toLowerCase() === normalized.toLowerCase());
+    if (exists) return;
+    list.push(normalized);
+    localStorage.setItem(trackedPairsStorageKey(networkId), JSON.stringify(list));
+  } catch (error) {
+    console.error('保存 trackedPair 失败:', error);
+  }
+}
+
+/**
+ * 批量追加已知 Pair 地址（自动去重）
+ */
+export function addTrackedPairs(pairAddresses: string[], networkId: NetworkId = getActiveNetworkId()): void {
+  try {
+    const list = getTrackedPairs(networkId);
+    const set = new Set(list.map(a => a.toLowerCase()));
+    for (const addr of pairAddresses) {
+      const normalized = normalizeAddress(addr);
+      const key = normalized.toLowerCase();
+      if (!set.has(key)) {
+        set.add(key);
+        list.push(normalized);
+      }
+    }
+    localStorage.setItem(trackedPairsStorageKey(networkId), JSON.stringify(list));
+  } catch (error) {
+    console.error('批量保存 trackedPairs 失败:', error);
   }
 }
 
