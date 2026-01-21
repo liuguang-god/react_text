@@ -5,6 +5,7 @@
 
 import React, { createContext, useContext, useState, useCallback, ReactNode } from 'react';
 import { FiCheckCircle, FiAlertCircle, FiInfo, FiX } from 'react-icons/fi';
+import { addNotification } from '../../services/notificationService';
 
 // Toast 类型
 type ToastType = 'success' | 'error' | 'warning' | 'info';
@@ -38,6 +39,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const duration = config.duration || 3000;
 
     setToasts((prev) => [...prev, { ...config, id }]);
+
+    /**
+     * 同步写入“应用内通知中心”（供 Header 通知按钮展示）
+     * - txHash 存在：归类为 wallet（交易类通知）
+     * - 否则：归类为 web3（一般提示/错误）
+     *
+     * 说明：无法读取 MetaMask 扩展内部通知，因此这里承接 DApp 自身事件。
+     */
+    try {
+      addNotification({
+        type: config.type,
+        category: config.txHash ? 'wallet' : 'web3',
+        message: config.message,
+        txHash: config.txHash
+      });
+    } catch {
+      // ignore：通知写入失败不影响 Toast 展示
+    }
 
     // 自动隐藏
     setTimeout(() => {

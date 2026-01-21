@@ -3,14 +3,19 @@
  * 包含Logo、导航菜单和钱包连接按钮
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { WalletButton } from '../wallet/WalletButton';
 import { FiBell, FiMenu } from 'react-icons/fi';
+import { useNotifications } from '../../hooks/useNotifications';
+import { NotificationSheet } from '../wallet/NotificationSheet';
+import { markAllRead } from '../../services/notificationService';
 
 export function Header() {
   const location = useLocation();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+  const { notifications, unreadCount } = useNotifications();
 
   // 统一维护导航项：桌面端与移动端共用，避免重复代码
   const navItems = useMemo(
@@ -58,9 +63,20 @@ export function Header() {
 
           <div className="flex items-center space-x-1 sm:space-x-2">
             {/* 通知图标 */}
-            <button className="p-1.5 text-text-secondary hover:text-white transition-colors relative">
+            <button
+              type="button"
+              onClick={() => {
+                setIsNotificationOpen(true);
+                // 打开即视为“已查看”，把红点消掉（更贴近常见通知交互）
+                markAllRead();
+              }}
+              className="p-1.5 text-text-secondary hover:text-white transition-colors relative"
+              aria-label="打开通知"
+            >
               <FiBell size={22} />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-accent-red rounded-full border border-bg-primary"></span>
+              {unreadCount > 0 && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-accent-red rounded-full border border-bg-primary"></span>
+              )}
             </button>
 
             {/* 菜单图标 */}
@@ -81,6 +97,13 @@ export function Header() {
           </div>
         </div>
       </div>
+
+      {/* 通知弹窗（应用内通知中心） */}
+      <NotificationSheet
+        isOpen={isNotificationOpen}
+        onClose={() => setIsNotificationOpen(false)}
+        notifications={notifications}
+      />
 
       {/* 移动端导航面板：宽度不够时通过“菜单按钮”切换页面（Pools/Positions/New position） */}
       {isMenuOpen && (

@@ -18,6 +18,11 @@ import { getActiveNetwork, subscribeActiveNetwork } from '../services/networkSer
 
 // Web3 状态接口
 interface Web3State {
+  /**
+   * 已授权给当前 DApp 的账户列表
+   * 注意：MetaMask 出于安全考虑，DApp 只能拿到“用户授权过的账户”，并不能读取用户全部账户
+   */
+  accounts: string[];
   account: string | null;
   chainId: number | null;
   balance: bigint;
@@ -31,21 +36,34 @@ interface Web3ContextType extends Web3State {
   connect: () => Promise<void>;
   disconnect: () => void;
   switchNetwork: () => Promise<void>;
+  /**
+   * 在应用内切换“当前使用账户”
+   * - 会更新余额
+   * - 若该账户未在授权列表中，会给出错误提示
+   */
+  selectAccount: (account: string) => Promise<void>;
+  /**
+   * 刷新已授权账户列表（用于弹窗打开时实时更新）
+   */
+  refreshAccounts: () => Promise<void>;
   clearError: () => void;
 }
 
 // Action 类型
 type Web3Action =
   | { type: 'CONNECTING' }
-  | { type: 'CONNECTED'; payload: { account: string; chainId: number; balance: bigint } }
+  | { type: 'CONNECTED'; payload: { accounts: string[]; account: string; chainId: number; balance: bigint } }
   | { type: 'DISCONNECTED' }
   | { type: 'CHAIN_CHANGED'; payload: number }
   | { type: 'BALANCE_UPDATED'; payload: bigint }
+  | { type: 'ACCOUNTS_UPDATED'; payload: string[] }
+  | { type: 'ACCOUNT_SELECTED'; payload: { account: string; balance: bigint } }
   | { type: 'ERROR'; payload: string }
   | { type: 'CLEAR_ERROR' };
 
 // 初始状态
 const initialState: Web3State = {
+  accounts: [],
   account: null,
   chainId: null,
   balance: 0n,
@@ -63,6 +81,7 @@ function web3Reducer(state: Web3State, action: Web3Action): Web3State {
     case 'CONNECTED':
       return {
         ...state,
+        accounts: action.payload.accounts,
         account: action.payload.account,
         chainId: action.payload.chainId,
         balance: action.payload.balance,
@@ -79,6 +98,12 @@ function web3Reducer(state: Web3State, action: Web3Action): Web3State {
       
     case 'BALANCE_UPDATED':
       return { ...state, balance: action.payload };
+
+    case 'ACCOUNTS_UPDATED':
+      return { ...state, accounts: action.payload };
+
+    case 'ACCOUNT_SELECTED':
+      return { ...state, account: action.payload.account, balance: action.payload.balance };
       
     case 'ERROR':
       return { ...state, isConnecting: false, error: action.payload };
@@ -124,7 +149,7 @@ export function Web3Provider({ children }: { children: ReactNode }) {
 
       dispatch({
         type: 'CONNECTED',
-        payload: { account, chainId, balance }
+        payload: { accounts, account, chainId, balance }
       });
 
       // 检查是否在正确的网络上
@@ -135,6 +160,47 @@ export function Web3Provider({ children }: { children: ReactNode }) {
       }
     } catch (error: any) {
       dispatch({ type: 'ERROR', payload: error.message || '连接失败' });
+    }
+  };
+
+  /**
+   * 刷新账户列表（不会主动弹出连接窗口，仅读取已授权账户）
+   */
+  const refreshAccounts = async () => {
+    if (!isMetaMaskInstalled()) return;
+    try {
+      const accounts = await getAccounts();
+      dispatch({ type: 'ACCOUNTS_UPDATED', payload: accounts });
+    } catch {
+      // ignore：读取失败不打断 UI
+    }
+  };
+
+  /**
+   * 在应用内切换“当前使用账户”
+   * 说明：
+   * - 这不会“强制切换 MetaMask 当前选中账户”（MetaMask 不允许 DApp 强制切换）
+   * - 但后续我们在签名/交易时会按该地址获取 signer，从而尽可能使用用户选择的账户
+   */
+  const selectAccount = async (nextAccount: string) => {
+    if (!isMetaMaskInstalled()) {
+      dispatch({ type: 'ERROR', payload: '请安装 MetaMask 钱包扩展' });
+      return;
+    }
+
+    try {
+      const accounts = await getAccounts();
+      dispatch({ type: 'ACCOUNTS_UPDATED', payload: accounts });
+
+      const exists = accounts.some(a => a.toLowerCase() === nextAccount.toLowerCase());
+      if (!exists) {
+        throw new Error('该账户未授权给当前站点，请在 MetaMask 授权后再切换');
+      }
+
+      const balance = await getBalance(nextAccount);
+      dispatch({ type: 'ACCOUNT_SELECTED', payload: { account: nextAccount, balance } });
+    } catch (error: any) {
+      dispatch({ type: 'ERROR', payload: error.message || '切换账户失败' });
     }
   };
 
@@ -194,7 +260,7 @@ export function Web3Provider({ children }: { children: ReactNode }) {
 
           dispatch({
             type: 'CONNECTED',
-            payload: { account, chainId, balance }
+            payload: { accounts, account, chainId, balance }
           });
         }
       } catch (error) {
@@ -222,7 +288,7 @@ export function Web3Provider({ children }: { children: ReactNode }) {
         
         dispatch({
           type: 'CONNECTED',
-          payload: { account, chainId, balance }
+          payload: { accounts, account, chainId, balance }
         });
       }
     });
@@ -277,6 +343,8 @@ export function Web3Provider({ children }: { children: ReactNode }) {
     connect,
     disconnect,
     switchNetwork,
+    selectAccount,
+    refreshAccounts,
     clearError
   };
 
