@@ -30,6 +30,7 @@ export function useWeb3() {
 
   return {
     // 状态
+    accounts: context.accounts,
     account: context.account,
     chainId: context.chainId,
     balance: context.balance,
@@ -43,6 +44,8 @@ export function useWeb3() {
     connect: context.connect,
     disconnect: context.disconnect,
     switchNetwork: context.switchNetwork,
+    selectAccount: context.selectAccount,
+    refreshAccounts: context.refreshAccounts,
     clearError: context.clearError
   };
 }

@@ -17,6 +17,7 @@ import { useNetwork } from '../hooks/useNetwork';
 import { useToast } from '../components/common/Toast';
 import { getTokenInfo } from '../services/tokenService';
 import { isValidAddress } from '../utils/formatters';
+import { normalizeAddress } from '../utils/address';
 
 export function Home() {
   const navigate = useNavigate();
@@ -44,9 +45,25 @@ export function Home() {
     setAllTokens(getAllTokens());
   }, [isSearchOpen, networkId]);
 
+  /**
+   * 关键修复：搜索弹窗列表出现 “Encountered two children with the same key”
+   * 根因：`allTokens` 里可能存在重复 address（例如预置代币 + 导入代币合并后重复）
+   * 处理：先按 `networkId + address(小写)` 去重，再做排序/过滤，保证 React key 唯一
+   */
+  const uniqueAllTokens = useMemo(() => {
+    const seen = new Set<string>();
+    return allTokens.filter((t) => {
+      const addr = normalizeAddress(t.address).toLowerCase();
+      const key = `${networkId}:${addr}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [allTokens, networkId]);
+
   const filteredTokens = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = allTokens
+    const list = uniqueAllTokens
       // 尽量模拟 Uniswap 的“热门在前”：预定义 token 先展示
       .slice()
       .sort((a, b) => Number(b.isPredefined) - Number(a.isPredefined) || a.symbol.localeCompare(b.symbol));
@@ -57,7 +74,7 @@ export function Home() {
       t.name.toLowerCase().includes(q) ||
       t.address.toLowerCase().includes(q)
     );
-  }, [allTokens, searchQuery]);
+  }, [uniqueAllTokens, searchQuery]);
 
   const handleSelectTokenFromSearch = (token: Token) => {
     // 按 Uniswap 的交互：选中后关闭弹窗，并进入下一步页面
@@ -78,7 +95,11 @@ export function Home() {
   const slides = [
     "https://images.unsplash.com/photo-1546182990-dffeafbe841d?auto=format&fit=crop&q=80&w=800",
     "https://images.unsplash.com/photo-1516026672322-bc52d61a55d5?auto=format&fit=crop&q=80&w=800",
-    "https://images.unsplash.com/photo-1574158622682-e40e69881006?auto=format&fit=crop&q=80&w=800"
+    "https://images.unsplash.com/photo-1574158622682-e40e69881006?auto=format&fit=crop&q=80&w=800",
+    // 多加几张轮播图（可根据业务替换为你自己的宣传图/CDN 链接）
+    "https://images.unsplash.com/photo-1526378722484-bd91ca387e72?auto=format&fit=crop&q=80&w=800",
+    "https://images.unsplash.com/photo-1518779578993-ec3579fee39f?auto=format&fit=crop&q=80&w=800",
+    "https://images.unsplash.com/photo-1511690743698-d9d85f2fbf38?auto=format&fit=crop&q=80&w=800"
   ];
 
   useEffect(() => {
@@ -204,7 +225,7 @@ export function Home() {
             {(searchTab === 'all' || searchTab === 'tokens') && filteredTokens.length > 0 ? (
               filteredTokens.map(token => (
                 <button
-                  key={token.address}
+                  key={`${networkId}:${normalizeAddress(token.address).toLowerCase()}`}
                   onClick={() => handleSelectTokenFromSearch(token)}
                   className="w-full flex items-center justify-between p-3 bg-bg-tertiary bg-opacity-40 rounded-2xl border border-border-primary hover:bg-opacity-70 transition-all"
                 >
@@ -247,10 +268,13 @@ export function Home() {
         ))}
         <div className="absolute bottom-4 left-1/2 transform -translate-x-1/2 flex space-x-2 z-10">
           {slides.map((_, index) => (
-            <div 
+            <button
               key={index}
+              type="button"
+              aria-label={`切换到第 ${index + 1} 张`}
+              onClick={() => setCurrentSlide(index)}
               className={`w-2 h-2 rounded-full transition-all duration-300 ${
-                index === currentSlide ? 'bg-white scale-125' : 'bg-white opacity-30'
+                index === currentSlide ? 'bg-white scale-125' : 'bg-white opacity-30 hover:opacity-60'
               }`}
             />
           ))}
@@ -320,9 +344,17 @@ export function Home() {
         
         {activeTab === 'tokens' && (
           <div className="space-y-4">
-            {allTokens.length > 0 ? (
-              allTokens.map(token => (
-                <div key={token.address} className="bg-bg-secondary rounded-3xl p-4 border border-border-primary">
+            {uniqueAllTokens.length > 0 ? (
+              uniqueAllTokens.map(token => (
+                /**
+                 * 关键修复：
+                 * - allTokens 可能出现重复 address（预置代币 + 导入代币合并/跨网络）
+                 * - 这里改为渲染 uniqueAllTokens，并用 networkId + 标准化地址 作为 key，确保 React key 唯一
+                 */
+                <div
+                  key={`${networkId}:${normalizeAddress(token.address).toLowerCase()}`}
+                  className="bg-bg-secondary rounded-3xl p-4 border border-border-primary"
+                >
                   <div className="flex items-center justify-between mb-4">
                     <div className="flex items-center">
                       <div className="w-12 h-12 rounded-full bg-accent-gold flex items-center justify-center text-black font-bold shadow-lg mr-3">
